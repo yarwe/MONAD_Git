@@ -31,5 +31,9 @@ ylabels = {'offset (log_{10} \muV^2/Hz)', 'exponent'};
 stats = fooof_compare_panels(dataN, dataA, ylabels, opt);
 end
 
-function n = grpname(G,d), n=G.group_name; if isempty(n), n=d; end; end
+function n = grpname(G,d)
+% Display name of a group; 'ASD' is shown as 'Autistics' on the plots.
+n=G.group_name; if isempty(n), n=d; end
+if strcmpi(n,'ASD'), n='Autistics'; end
+end
 function c = grpcol(G,d), if isfield(G,'color')&&~isempty(G.color), c=G.color; else, c=d; end; end

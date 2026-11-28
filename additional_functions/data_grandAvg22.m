@@ -14,8 +14,32 @@ if strcmp(type, 'powspctrm')
     cfg2 = [];
     cfg2.keepindividual = 'yes';
     grandAvg = ft_freqgrandaverage(cfg2, data{:});
-    grandAvg.sd = log10(squeeze(std(grandAvg.powspctrm,1)));
-    grandAvg.powspctrm = log10(squeeze(mean(grandAvg.powspctrm,1)));
+
+    % Statistics are taken on the per-subject LOG spectra, so the centre, the
+    % SD and the CI are all in log10 units and mutually consistent.
+    %
+    % This previously stored sd = log10(std(P)), which is not a spread on the
+    % log scale at all - log10 of a scale parameter. Being negative wherever
+    % std(P) < 1 (in practice every bin), it inverted any mean +/- sd band
+    % drawn from it. The centre also changes here, from log10(arithmetic mean)
+    % to the mean of the logs, i.e. the GEOMETRIC mean, which sits lower.
+    % data_grandAvg22_multi has the same behaviour and a cfg.stat_space option
+    % if you need the arithmetic-mean centre back.
+    P  = grandAvg.powspctrm;              % subj x chan x freq, linear uV^2
+    Lg = log10(P);
+    n      = squeeze(sum(~isnan(P), 1));
+    mu_log = squeeze(nanmean(Lg, 1));
+    sd_log = squeeze(nanstd(Lg, 0, 1));   % real SD across subjects, log10 uV^2
+    se_log = sd_log ./ sqrt(n);
+
+    grandAvg.powspctrm = mu_log;
+    grandAvg.sd        = sd_log;          % same units as .powspctrm
+    grandAvg.sd_log    = sd_log;
+    grandAvg.sd_linear = squeeze(nanstd(P, 0, 1));   % same spread in uV^2
+    grandAvg.n         = n;
+    grandAvg.ci_lo     = mu_log - 1.96*se_log;
+    grandAvg.ci_hi     = mu_log + 1.96*se_log;
+    grandAvg.stat_space = 'log';
     grandAvg.ID = 'grandAvg';
 
 elseif strcmp(type,'LAVI')

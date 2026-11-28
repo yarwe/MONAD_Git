@@ -1,8 +1,9 @@
 function [borders_all_subj, sigVect_all_subj] = findLAVIBorders(cfg, LAVI_arr, foi)
 % FINDLAVIBORDERS  Detect spectral borders (peaks/troughs) in LAVI for multiple subjects
 %
-% Wrapper around ABBA that processes multiple subjects and channels,
-% with options for channel averaging and noise-based signal limits.
+% Wrapper around ABBA_yar (a bugfixed copy of analysis_MONAD/LAVI/ABBA.m -
+% see ABBA_yar.m for what was fixed) that processes multiple subjects and
+% channels, with options for channel averaging and noise-based signal limits.
 %
 % INPUTS
 %   cfg : configuration struct with fields:
@@ -14,8 +15,17 @@ function [borders_all_subj, sigVect_all_subj] = findLAVIBorders(cfg, LAVI_arr, f
 %                          Default: true
 %     .noise_channel      : (optional) which channel's noise to use for limits
 %                          Default: 'Cz'
-%     .freq_range         : (optional) [lo hi] frequency range for analysis
-%                          Default: [1 90]
+%     .freq_range         : (optional) [lo hi] ALPHA ANCHOR range - where ABBA
+%                          looks for the alpha peak that all other bands are
+%                          numbered relative to. Default: [1 90]; the LAVI
+%                          paper uses [6 14].
+%     .fmax               : (optional) drop every frequency above this before
+%                          detecting bands, cropping the LAVI profile and the
+%                          pink-noise limits together. Default Inf (use all of
+%                          foi). Unlike a plot's xlim this really changes the
+%                          bands: the highest band absorbs everything up to
+%                          the cap, so set it below the line-noise frequency
+%                          (e.g. 58 for 60 Hz mains) to keep that out.
 %     .verbose            : (optional) boolean, print progress. Default: false
 %   LAVI_arr : cell array of LAVI structures, each with:
 %              .powspctrm (nChans x nFreq)
@@ -60,6 +70,21 @@ end
 if ~isfield(cfg, 'verbose') || isempty(cfg.verbose)
     cfg.verbose = false;
 end
+if ~isfield(cfg, 'fmax') || isempty(cfg.fmax)
+    cfg.fmax = Inf;
+end
+
+% Restrict the whole detection to <= cfg.fmax. This crops the LAVI profile
+% (and the pink-noise limits with it) BEFORE ABBA runs, so it genuinely
+% changes which bands exist - unlike a plot's xlim, which only zooms. The
+% band above the last one detected absorbs everything up to the cap, so this
+% is the control for keeping line noise (50/60 Hz) out of the highest band.
+fmask = foi <= cfg.fmax;
+if ~any(fmask)
+    error('findLAVIBorders:fmaxTooLow', ...
+        'cfg.fmax = %g Hz excludes every frequency in foi.', cfg.fmax);
+end
+foi = foi(fmask);
 
 N_subj = numel(LAVI_arr);
 
@@ -111,7 +136,7 @@ for s = 1:N_subj
         end
 
         % Average power across channels
-        powspctrm_avg = nanmean(subj_data.powspctrm(ch_idx, :), 1);
+        powspctrm_avg = nanmean(subj_data.powspctrm(ch_idx, fmask), 1);
 
         % Get signal limits from noise if requested
         if cfg.use_noise_limits
@@ -121,17 +146,18 @@ for s = 1:N_subj
                 SIGLIM = [];
             else
                 % Min/max across all 20 noise simulations
-                noise_data = subj_data.noise.noise{noise_ch_idx};  % 20 x nFreq
+                noise_data = subj_data.noise.noise{noise_ch_idx}(:, fmask);  % 20 x nFreq
                 SIGLIM = squeeze(cat(3, min(noise_data, [], 1), max(noise_data, [], 1)));
             end
         else
             SIGLIM = [];
         end
 
-        % Call ABBA
-        [borders, ~, sigVect] = ABBA(powspctrm_avg, foi, cfg.freq_range, SIGLIM, 0);
+        % Call ABBA_yar (fixed: does not blank BegF/EndF/PeakF for every band
+        % just because no alpha peak was found - see ABBA_yar.m)
+        [borders, ~, sigVect] = ABBA_yar(powspctrm_avg, foi, cfg.freq_range, SIGLIM, 0);
 
-        % ABBA returns a cell array; extract the first (and only) element for averaged data
+        % ABBA_yar returns a cell array; extract the first (and only) element for averaged data
         borders_all_subj{s, 1} = borders{1};
         sigVect_all_subj{s, 1} = sigVect{1};
 
@@ -151,15 +177,15 @@ for s = 1:N_subj
             if isempty(noise_ch_idx)
                 SIGLIM = [];
             else
-                noise_data = subj_data.noise.noise{noise_ch_idx};  % 20 x nFreq
+                noise_data = subj_data.noise.noise{noise_ch_idx}(:, fmask);  % 20 x nFreq
                 SIGLIM = squeeze(cat(3, min(noise_data, [], 1), max(noise_data, [], 1)));
             end
         else
             SIGLIM = [];
         end
 
-        % Call ABBA with ALL channels (it processes each independently)
-        [borders_all, ~, sigVect_all] = ABBA(subj_data.powspctrm, foi, cfg.freq_range, SIGLIM, 0);
+        % Call ABBA_yar with ALL channels (it processes each independently)
+        [borders_all, ~, sigVect_all] = ABBA_yar(subj_data.powspctrm(:, fmask), foi, cfg.freq_range, SIGLIM, 0);
 
         % Extract results for requested channels only
         for ch = 1:numel(cfg.channels)

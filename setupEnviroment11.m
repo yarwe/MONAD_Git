@@ -127,8 +127,8 @@ env.paths.prev_dat = dirpath(work_dir, 'prev_dat');
 env.paths.partial  = dirpath(work_dir, 'partial');
 
 %c = uisetcolor
-env.plots.lineASD = [0.4000    0.6667    0.8000];
-env.plots.lineNT  = [0.6118    0.8118    0.5843];
+env.plots.lineASD = [0.6118    0.8118    0.5843];
+env.plots.lineNT  = [0.4000    0.6667    0.8000];
 env.plots.lineSCZ =  [0.9000    0.6667    0.9];
 
 % Per-experiment layout, electrodes and data properties. All folder paths are
